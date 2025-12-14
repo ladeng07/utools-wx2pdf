@@ -1,283 +1,140 @@
 const { wechatToCloud, loadConfig, loadConfigFromDb, saveConfigToDb } = require('./handler');
-const path = require('path');
 
-/**
- * 执行 JavaScript 处理函数
-// ...existing code...
- */
-async function executeJavaScriptHandler(url, callbackSetList) {
-  // 维护日志列表
-  const logItems = [{
-    title: '正在启动处理流程...',
-    description: '请稍候',
-    icon: ''
-  }];
+// =========================
+// 根据官方文档：mode:none 是“无 UI 模式”。
+// 要渲染页面应该使用 plugin.json 的 main=ui.html。
+// preload.js 负责：1) 提供 Node 能力给前端页面 2) 编排 subInput 回车触发。
+// =========================
 
-  // 初始显示
-  if (callbackSetList) callbackSetList(logItems);
+const DB_KEY = 'openlist_config';
 
-  const updateLogs = (text, isError = false) => {
-    logItems.push({
-      title: text,
-      description: isError ? 'Error' : 'Info',
-      icon: isError ? '' : ''
-    });
-
-    // 关键进度实时弹窗通知
-    if (text.includes('上传成功') || text.includes('❌') || text.includes('Error') || text.includes('失败')) {
-      utools.showNotification(text);
+const logSubscribers = new Set();
+function publishLog(text, level = 'info') {
+  for (const fn of logSubscribers) {
+    try {
+      fn({ text, level, ts: Date.now() });
+    } catch (e) {
+      // ignore
     }
-
-    if (callbackSetList) callbackSetList(logItems);
-  };
-
-  try {
-    // 加载配置（优先从数据库读取，其次从文件）
-    let openlistConfig = loadConfigFromDb();
-
-    if (!openlistConfig) {
-      // 尝试从 config.yml 加载
-      openlistConfig = loadConfig('config.yml');
-    }
-
-    if (!openlistConfig) {
-      updateLogs('❌ 未找到 OpenList 配置', true);
-      updateLogs('请在插件设置中配置 OpenList 信息', true);
-      logItems.push({
-        title: '点击此处配置',
-        description: '打开配置界面',
-        url: 'CONFIG', // 特殊标记
-        icon: ''
-      });
-      if (callbackSetList) callbackSetList(logItems);
-      return;
-    }
-
-    updateLogs('🚀 微信公众号文章 -> PDF -> 云盘');
-    updateLogs(`📄 文章: ${url}`);
-    updateLogs(`☁️  目标: ${openlistConfig.base_url}/wechat_articles`);
-
-    // 重定向 console.log 到日志
-    const originalLog = console.log;
-    console.log = (...args) => {
-      const message = args.join(' ');
-      updateLogs(message);
-      originalLog(...args);
-    };
-
-    // 执行转换和上传
-    const result = await wechatToCloud(
-      url,
-      openlistConfig,
-      '/谷歌云盘/资料', // 默认远程目录
-      true // 保留本地文件
-    );
-
-    // 恢复 console.log
-    console.log = originalLog;
-
-    // 输出结果
-    updateLogs('='.repeat(60));
-    updateLogs('处理完成');
-    updateLogs('='.repeat(60));
-
-    if (result.success) {
-      updateLogs('✅ 全部成功!');
-      result.steps.forEach(step => {
-        updateLogs(`   ✓ ${step.step}`);
-      });
-    } else {
-      updateLogs('❌ 处理失败', true);
-      if (result.error) {
-        updateLogs(`   错误: ${result.error}`, true);
-      }
-      result.steps.forEach(step => {
-        if (!step.success) {
-          updateLogs(`   ✗ ${step.step}: ${step.error || ''}`, true);
-        }
-      });
-    }
-
-  } catch (error) {
-    updateLogs(`❌ 执行异常: ${error.message}`, true);
-    console.error(error);
   }
 }
 
-/**
- * 显示配置界面
- */
-function showConfigUI(callbackSetList) {
-  // 读取当前配置
-  const currentConfig = loadConfigFromDb() || {};
-
-  callbackSetList([
-    {
-      title: '配置 OpenList 服务器',
-      description: '请在右侧输入框中输入配置',
-      icon: ''
-    },
-    {
-      title: `服务器地址: ${currentConfig.base_url || '未设置'}`,
-      description: '输入 base_url=https://your-server.com',
-      url: 'SET_BASE_URL',
-      icon: ''
-    },
-    {
-      title: `用户名: ${currentConfig.username || '未设置'}`,
-      description: '输入 username=your-username',
-      url: 'SET_USERNAME',
-      icon: ''
-    },
-    {
-      title: `密码: ${currentConfig.password ? '已设置' : '未设置'}`,
-      description: '输入 password=your-password',
-      url: 'SET_PASSWORD',
-      icon: ''
-    },
-    {
-      title: '保存配置',
-      description: '点击保存当前配置',
-      url: 'SAVE_CONFIG',
-      icon: ''
-    },
-    {
-      title: '返回主界面',
-      description: '返回',
-      url: 'BACK',
-      icon: ''
-    }
-  ]);
+function validateConfig(config) {
+  if (!config.base_url) return '请填写 base_url';
+  if (!config.username) return '请填写 username';
+  if (!config.password) return '请填写 password';
+  if (!config.remote_dir) return '请填写 remote_dir';
+  return null;
 }
+
+function readConfig() {
+  // 优先 dbStorage，fallback config.yml
+  let cfg = loadConfigFromDb();
+  if (!cfg) {
+    cfg = loadConfig('config.yml');
+    if (cfg) {
+      // 兼容旧配置：把 remote_dir 默认补上
+      cfg.remote_dir = cfg.remote_dir || '/wechat_articles';
+      saveConfigToDb(cfg);
+    }
+  }
+  return cfg || { remote_dir: '/wechat_articles' };
+}
+
+async function runTask(url) {
+  if (!url) {
+    publishLog('❌ 请先输入微信公众号链接', 'error');
+    return;
+  }
+
+  const cfg = readConfig();
+  const err = validateConfig(cfg);
+  if (err) {
+    publishLog(`❌ 配置不完整：${err}`, 'error');
+    try { utools.showNotification(err); } catch (e) { /* ignore */ }
+    return;
+  }
+
+  publishLog('='.repeat(60));
+  publishLog('开始处理：微信文章 -> PDF -> OpenList', 'info');
+  publishLog(`URL: ${url}`, 'info');
+  publishLog(`remoteDir: ${cfg.remote_dir}`, 'info');
+  publishLog('='.repeat(60));
+
+  const originalLog = console.log;
+  const originalError = console.error;
+  console.log = (...args) => {
+    publishLog(args.join(' '), 'info');
+    originalLog(...args);
+  };
+  console.error = (...args) => {
+    publishLog(args.join(' '), 'error');
+    originalError(...args);
+  };
+
+  try {
+    const result = await wechatToCloud(url, cfg, cfg.remote_dir, false);
+    if (result?.success) {
+      publishLog('✅ 全部成功', 'success');
+    } else {
+      publishLog(`❌ 失败：${result?.error || '未知错误'}`, 'error');
+    }
+  } catch (e) {
+    publishLog(`❌ 执行异常：${e?.message || String(e)}`, 'error');
+  } finally {
+    console.log = originalLog;
+    console.error = originalError;
+  }
+}
+
+// 暴露给 ui.html
+window.wx2pdfApis = {
+  getConfig: async () => readConfig(),
+  saveConfig: async (config) => {
+    const err = validateConfig(config);
+    if (err) return err;
+    saveConfigToDb(config);
+    return null;
+  },
+  subscribeLog: (fn) => {
+    logSubscribers.add(fn);
+    return () => logSubscribers.delete(fn);
+  },
+  run: async (url) => runTask(url)
+};
+
+// 旧的 list 模式 UI 已废弃（改为左右分栏自定义 UI）
 
 window.exports = {
   "wx2py": {
-    mode: "list",
+    mode: "none",
     args: {
       // 进入插件时调用
-      enter: (action, callbackSetList) => {
-        // 如果是通过正则匹配进入，直接执行
-        if (action.type === 'regex') {
-          executeJavaScriptHandler(action.payload, callbackSetList);
-          return;
-        }
-
-        // 默认进入（通过关键词 wx2py 等）
-        callbackSetList([
-          {
-            title: '请输入微信公众号链接',
-            description: '输入链接后按回车处理',
-            icon: ''
-          },
-          {
-            title: '配置 OpenList',
-            description: '点击配置云盘上传信息',
-            url: 'CONFIG',
-            icon: ''
+      enter: (action) => {
+        utools.setExpendHeight(720);
+        // 顶部输入框
+        utools.setSubInput(({ text }) => {
+          // 回车时执行
+          if (text && /^https?:\/\/mp\.weixin\.qq\.com\//i.test(text.trim())) {
+            runTask(text.trim());
           }
-        ]);
+        }, '粘贴微信公众号链接，回车开始');
+
+        publishLog('已就绪：请在顶部输入框粘贴公众号链接 → 回车；或点击“开始转换上传”。', 'info');
+
+        // 正则进入时自动执行
+        if (action.type === 'regex' && action.payload) {
+          runTask(String(action.payload).trim());
+        }
       },
-      // 子输入框内容变化时被调用
-      search: (action, searchWord, callbackSetList) => {
-        if (!searchWord) {
-          callbackSetList([
-            {
-              title: '请输入微信公众号链接',
-              description: '输入链接后按回车处理',
-              icon: ''
-            },
-            {
-              title: '配置 OpenList',
-              description: '点击配置云盘上传信息',
-              url: 'CONFIG',
-              icon: ''
-            }
-          ]);
-          return;
+      exit: () => {
+        // 清理 subInput，避免影响其他插件
+        try {
+          utools.removeSubInput();
+        } catch (e) {
+          // ignore
         }
-
-        // 检查是否是配置命令
-        if (searchWord.startsWith('base_url=')) {
-          const value = searchWord.substring(9);
-          const config = loadConfigFromDb() || {};
-          config.base_url = value;
-          saveConfigToDb(config);
-          callbackSetList([{
-            title: `✅ 服务器地址已设置: ${value}`,
-            description: '继续配置其他项',
-            url: 'CONFIG',
-            icon: ''
-          }]);
-          return;
-        }
-
-        if (searchWord.startsWith('username=')) {
-          const value = searchWord.substring(9);
-          const config = loadConfigFromDb() || {};
-          config.username = value;
-          saveConfigToDb(config);
-          callbackSetList([{
-            title: `✅ 用户名已设置: ${value}`,
-            description: '继续配置其他项',
-            url: 'CONFIG',
-            icon: ''
-          }]);
-          return;
-        }
-
-        if (searchWord.startsWith('password=')) {
-          const value = searchWord.substring(9);
-          const config = loadConfigFromDb() || {};
-          config.password = value;
-          saveConfigToDb(config);
-          callbackSetList([{
-            title: '✅ 密码已设置',
-            description: '继续配置其他项',
-            url: 'CONFIG',
-            icon: ''
-          }]);
-          return;
-        }
-
-        callbackSetList([
-          {
-            title: '处理微信文章',
-            description: `URL: ${searchWord}`,
-            url: searchWord,
-            icon: ''
-          }
-        ]);
-      },
-      // 用户选择列表中某个条目时被调用
-      select: (action, itemData, callbackSetList) => {
-        // 配置相关
-        if (itemData.url === 'CONFIG') {
-          showConfigUI(callbackSetList);
-          return;
-        }
-
-        if (itemData.url === 'BACK') {
-          callbackSetList([
-            {
-              title: '请输入微信公众号链接',
-              description: '输入链接后按回车处理',
-              icon: ''
-            }
-          ]);
-          return;
-        }
-
-        // 如果是日志条目（没有 url），点击复制内容
-        if (!itemData.url) {
-          utools.copyText(itemData.title);
-          utools.showNotification('已复制日志内容');
-          return;
-        }
-
-        const url = itemData.url;
-        executeJavaScriptHandler(url, callbackSetList);
-      },
-      placeholder: "输入微信公众号链接"
+      }
     }
   }
 }

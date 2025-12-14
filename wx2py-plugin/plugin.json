@@ -1,4 +1,5 @@
 {
+  "main": "ui.html",
   "preload": "preload.js",
   "logo": "logo.png",
   "features": [

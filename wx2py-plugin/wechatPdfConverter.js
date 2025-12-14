@@ -7,6 +7,15 @@
 const fs = require('fs');
 const path = require('path');
 
+// 兼容 uTools 环境，确保 pdfs 目录在 asar 包外
+const getPdfsDir = () => {
+    if (typeof utools !== 'undefined' && utools.getPath) {
+        return path.join(utools.getPath('userData'), 'pdfs');
+    }
+    // fallback: 当前目录（开发调试用）
+    return path.join(__dirname, 'pdfs');
+};
+
 /**
  * 清理文件名：移除非法字符、换行符、多余空格
  * 对应 Python 中的文件名清理逻辑
@@ -43,8 +52,8 @@ function sanitizeFilename(title) {
 function wechatToPdfUbrowser(url, outputPath = null, waitForImages = true) {
     return new Promise((resolve, reject) => {
         try {
-            // 准备输出目录
-            const outputDir = path.join(__dirname, 'pdfs');
+            // 准备输出目录（asar 包外）
+            const outputDir = getPdfsDir();
             if (!fs.existsSync(outputDir)) {
                 fs.mkdirSync(outputDir, { recursive: true });
             }

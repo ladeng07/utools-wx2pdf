@@ -33,6 +33,17 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
         console.log('步骤 1: 转换微信文章为 PDF');
         console.log('='.repeat(60));
 
+        // 保证 pdfs 目录在 asar 包外
+        let outputDir;
+        if (typeof utools !== 'undefined' && utools.getPath) {
+            outputDir = path.join(utools.getPath('userData'), 'pdfs');
+        } else {
+            outputDir = path.join(__dirname, 'pdfs');
+        }
+        if (!fs.existsSync(outputDir)) {
+            fs.mkdirSync(outputDir, { recursive: true });
+        }
+
         const pdfResult = await wechatToPdfUbrowser(url, null, true);
 
         if (!pdfResult.success) {
@@ -80,8 +91,12 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
             }
         }
 
-        // 上传文件
-        const uploadResult = await uploader.uploadFile(pdfPath, remoteDir);
+    // 上传文件，远程文件名用公众号标题
+    let remoteFilename = pdfResult.title ? pdfResult.title.trim().replace(/[\\/*?:"<>|]/g, '') : `wechat_article_${Date.now()}`;
+    if (remoteFilename.length > 100) remoteFilename = remoteFilename.substring(0, 100);
+    remoteFilename = remoteFilename || `wechat_article_${Date.now()}`;
+    const remotePath = remoteDir.endsWith('/') ? remoteDir + remoteFilename + '.pdf' : remoteDir + '/' + remoteFilename + '.pdf';
+    const uploadResult = await uploader.uploadFile(pdfPath, remotePath);
 
         if (uploadResult.success) {
             result.steps.push({

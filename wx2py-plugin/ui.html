@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wx2pdf</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif; }
+    .wrap { display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+    .left { padding: 14px 14px 18px; border-right: 1px solid rgba(127,127,127,.25); overflow: auto; }
+    .right { padding: 12px; overflow: hidden; }
+    .cardTitle { font-size: 14px; font-weight: 600; margin: 4px 0 10px; }
+    .hint { font-size: 12px; opacity: .75; margin: 0 0 12px; line-height: 1.6; }
+    .row { margin: 10px 0; }
+    label { display:block; font-size: 12px; opacity: .85; margin: 0 0 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); outline: none; }
+    input:focus { border-color: rgba(0, 122, 204, .8); }
+    .btnRow { display:flex; gap: 8px; margin-top: 12px; }
+    button { padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(127,127,127,.35); background: rgba(127,127,127,.10); cursor: pointer; }
+    button.primary { background: rgba(0, 122, 204, .15); border-color: rgba(0, 122, 204, .45); }
+    button:disabled { opacity: .5; cursor: default; }
+    .logWrap { height: 100%; display: flex; flex-direction: column; }
+    .logHeader { display:flex; justify-content: space-between; align-items: center; padding: 4px 0 10px; }
+    .logTitle { font-size: 14px; font-weight: 600; }
+    .logBox { flex: 1; overflow: auto; background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.25); border-radius: 12px; padding: 10px; }
+    .logLine { font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; padding: 2px 0; }
+    .logLine.err { color: #d83b01; }
+    .logLine.ok { color: #107c10; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="left">
+      <div class="cardTitle">设置</div>
+      <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击“开始转换上传”。配置会存到 uTools 数据库（dbStorage）。</div>
+
+      <div class="row">
+        <label>OpenList Base URL</label>
+        <input id="base_url" placeholder="例如：https://your-openlist.com" />
+      </div>
+      <div class="row">
+        <label>Username</label>
+        <input id="username" placeholder="用户名" />
+      </div>
+      <div class="row">
+        <label>Password</label>
+        <input id="password" placeholder="密码" type="password" />
+      </div>
+      <div class="row">
+        <label>OTP Code（可选）</label>
+        <input id="otp_code" placeholder="两步验证码（如启用 2FA）" />
+      </div>
+      <div class="row">
+        <label>远程目录 remoteDir</label>
+        <input id="remote_dir" placeholder="例如：/谷歌云盘/资料" />
+      </div>
+
+      <div class="btnRow">
+        <button class="primary" id="btnSave">保存设置</button>
+        <button id="btnRun">开始转换上传</button>
+      </div>
+
+      <div class="hint" style="margin-top: 10px;">提示：右侧日志支持滚动，点击“清空日志”可重置。</div>
+    </div>
+
+    <div class="right">
+      <div class="logWrap">
+        <div class="logHeader">
+          <div class="logTitle">日志</div>
+          <button id="btnClear">清空日志</button>
+        </div>
+        <div id="logBox" class="logBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function appendLog(text, level = 'info') {
+      const box = document.getElementById('logBox');
+      if (!box) return;
+      const div = document.createElement('div');
+      div.className = 'logLine' + (level === 'error' ? ' err' : level === 'success' ? ' ok' : '');
+      div.innerHTML = escapeHtml(text);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function getConfigFromForm() {
+      return {
+        base_url: document.getElementById('base_url')?.value?.trim(),
+        username: document.getElementById('username')?.value?.trim(),
+        password: document.getElementById('password')?.value ?? '',
+        otp_code: document.getElementById('otp_code')?.value?.trim(),
+        remote_dir: document.getElementById('remote_dir')?.value?.trim() || '/wechat_articles'
+      };
+    }
+
+    function fillForm(config = {}) {
+      const set = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v ?? '';
+      };
+      set('base_url', config.base_url);
+      set('username', config.username);
+      set('password', config.password ? config.password : '');
+      set('otp_code', config.otp_code);
+      set('remote_dir', config.remote_dir || '/wechat_articles');
+    }
+
+    function setRunning(isRunning) {
+      const btnSave = document.getElementById('btnSave');
+      const btnRun = document.getElementById('btnRun');
+      if (btnSave) btnSave.disabled = isRunning;
+      if (btnRun) btnRun.disabled = isRunning;
+    }
+
+    async function init() {
+      // 订阅日志
+      if (window.wx2pdfApis?.subscribeLog) {
+        window.wx2pdfApis.subscribeLog((msg) => {
+          appendLog(msg.text, msg.level);
+        });
+      }
+
+      // 回填配置
+      if (window.wx2pdfApis?.getConfig) {
+        const cfg = await window.wx2pdfApis.getConfig();
+        fillForm(cfg || {});
+      }
+
+      document.getElementById('btnClear').onclick = () => {
+        document.getElementById('logBox').innerHTML = '';
+      };
+
+      document.getElementById('btnSave').onclick = async () => {
+        const cfg = getConfigFromForm();
+        const err = await window.wx2pdfApis.saveConfig(cfg);
+        if (err) {
+          appendLog('❌ 保存失败：' + err, 'error');
+          window.utools?.showNotification?.(err);
+          return;
+        }
+        appendLog('✅ 设置已保存到 dbStorage', 'success');
+        window.utools?.showNotification?.('设置已保存');
+      };
+
+      document.getElementById('btnRun').onclick = async () => {
+        const url = window.utools?.getSubInputValue?.() || '';
+        if (!url.trim()) {
+          appendLog('❌ 请在顶部输入框粘贴微信公众号链接后再运行', 'error');
+          return;
+        }
+        setRunning(true);
+        try {
+          await window.wx2pdfApis.run(url.trim());
+        } finally {
+          setRunning(false);
+        }
+      };
+
+      appendLog('已就绪：请在顶部输入框粘贴公众号链接 → 回车；或点击“开始转换上传”。');
+    }
+
+    init();
+  </script>
+</body>
+</html>
