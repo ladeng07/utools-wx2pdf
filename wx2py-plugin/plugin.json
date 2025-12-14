@@ -1,0 +1,19 @@
+{
+  "preload": "preload.js",
+  "logo": "logo.png",
+  "features": [
+    {
+      "code": "wx2py",
+      "explain": "微信公众号链接转Python",
+      "cmds": [
+        "wx2py", 
+        "微信转Python",
+        {
+          "type": "regex",
+          "label": "Python处理微信文章",
+          "match": "/^https?:\\/\\/mp\\.weixin\\.qq\\.com\\/.*$/i"
+        }
+      ]
+    }
+  ]
+}
