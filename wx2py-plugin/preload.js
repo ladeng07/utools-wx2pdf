@@ -1,15 +1,26 @@
 const { wechatToCloud, loadConfig, loadConfigFromDb, saveConfigToDb } = require('./handler');
 
 // =========================
-// 根据官方文档：mode:none 是“无 UI 模式”。
-// 要渲染页面应该使用 plugin.json 的 main=ui.html。
-// preload.js 负责：1) 提供 Node 能力给前端页面 2) 编排 subInput 回车触发。
+// 参考 utools-upassword 项目的设计模式：
+// 1. plugin.json 设置 main=ui.html（自定义UI模式）
+// 2. preload.js 只暴露 Node 服务（window.services / window.wx2pdfApis）
+// 3. **不使用 window.exports**（避免与自定义UI冲突）
+// 4. 在 ui.html 里调用 utools.setSubInput() 启用顶部输入框
 // =========================
 
 const DB_KEY = 'openlist_config';
 
 const logSubscribers = new Set();
 function publishLog(text, level = 'info') {
+  // 统一输出到控制台，方便在 uTools 开发者工具 / 控制台查看
+  try {
+    const line = `[wx2pdf][${level}] ${text}`;
+    if (level === 'error') console.error(line);
+    else if (level === 'warn') console.warn(line);
+    else console.log(line);
+  } catch (e) {
+    // ignore
+  }
   for (const fn of logSubscribers) {
     try {
       fn({ text, level, ts: Date.now() });
@@ -61,16 +72,7 @@ async function runTask(url) {
   publishLog(`remoteDir: ${cfg.remote_dir}`, 'info');
   publishLog('='.repeat(60));
 
-  const originalLog = console.log;
-  const originalError = console.error;
-  console.log = (...args) => {
-    publishLog(args.join(' '), 'info');
-    originalLog(...args);
-  };
-  console.error = (...args) => {
-    publishLog(args.join(' '), 'error');
-    originalError(...args);
-  };
+  // 注意：publishLog 内部已经会 console 输出；这里不要再重写 console.log -> publishLog，避免递归。
 
   try {
     const result = await wechatToCloud(url, cfg, cfg.remote_dir, false);
@@ -81,13 +83,10 @@ async function runTask(url) {
     }
   } catch (e) {
     publishLog(`❌ 执行异常：${e?.message || String(e)}`, 'error');
-  } finally {
-    console.log = originalLog;
-    console.error = originalError;
   }
 }
 
-// 暴露给 ui.html
+// 暴露给 ui.html（类似 utools-upassword 的 window.services）
 window.wx2pdfApis = {
   getConfig: async () => readConfig(),
   saveConfig: async (config) => {
@@ -100,41 +99,10 @@ window.wx2pdfApis = {
     logSubscribers.add(fn);
     return () => logSubscribers.delete(fn);
   },
-  run: async (url) => runTask(url)
+  run: async (url) => runTask(url),
+  publishLog: publishLog,
+  validateConfig: validateConfig
 };
 
-// 旧的 list 模式 UI 已废弃（改为左右分栏自定义 UI）
-
-window.exports = {
-  "wx2py": {
-    mode: "none",
-    args: {
-      // 进入插件时调用
-      enter: (action) => {
-        utools.setExpendHeight(720);
-        // 顶部输入框
-        utools.setSubInput(({ text }) => {
-          // 回车时执行
-          if (text && /^https?:\/\/mp\.weixin\.qq\.com\//i.test(text.trim())) {
-            runTask(text.trim());
-          }
-        }, '粘贴微信公众号链接，回车开始');
-
-        publishLog('已就绪：请在顶部输入框粘贴公众号链接 → 回车；或点击“开始转换上传”。', 'info');
-
-        // 正则进入时自动执行
-        if (action.type === 'regex' && action.payload) {
-          runTask(String(action.payload).trim());
-        }
-      },
-      exit: () => {
-        // 清理 subInput，避免影响其他插件
-        try {
-          utools.removeSubInput();
-        } catch (e) {
-          // ignore
-        }
-      }
-    }
-  }
-}
+// ✅ 不使用 window.exports，避免与 main=ui.html 冲突
+// 输入框初始化在 ui.html 里通过 utools.onPluginEnter + utools.setSubInput 实现

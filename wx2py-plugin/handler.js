@@ -73,8 +73,7 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
             openlistConfig.base_url,
             openlistConfig.token,
             openlistConfig.username,
-            openlistConfig.password,
-            openlistConfig.otp_code
+            openlistConfig.password
         );
 
         // 初始化（登录获取 token）
@@ -91,12 +90,9 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
             }
         }
 
-    // 上传文件，远程文件名用公众号标题
-    let remoteFilename = pdfResult.title ? pdfResult.title.trim().replace(/[\\/*?:"<>|]/g, '') : `wechat_article_${Date.now()}`;
-    if (remoteFilename.length > 100) remoteFilename = remoteFilename.substring(0, 100);
-    remoteFilename = remoteFilename || `wechat_article_${Date.now()}`;
-    const remotePath = remoteDir.endsWith('/') ? remoteDir + remoteFilename + '.pdf' : remoteDir + '/' + remoteFilename + '.pdf';
-    const uploadResult = await uploader.uploadFile(pdfPath, remotePath);
+        // 上传文件：uploadFile 的第二个参数应当是“目录”，它内部会自动拼接 fileName。
+        // 之前传了包含文件名的 full path，导致 remoteDir/文件名/文件名 的多一层目录问题。
+        const uploadResult = await uploader.uploadFile(pdfPath, remoteDir);
 
         if (uploadResult.success) {
             result.steps.push({
@@ -164,7 +160,6 @@ openlist:
   base_url: "https://your-openlist-server.com"
   username: "your-username"
   password: "your-password"
-  # otp_code: "123456"  # 可选：如果启用了 2FA
       `);
             return null;
         }

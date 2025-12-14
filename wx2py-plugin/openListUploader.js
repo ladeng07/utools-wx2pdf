@@ -20,14 +20,12 @@ class OpenListUploader {
      * @param {string} token - JWT 认证 token（可选，如果提供则直接使用）
      * @param {string} username - 用户名（如果未提供 token，则使用账号密码登录）
      * @param {string} password - 密码
-     * @param {string} otpCode - OTP 验证码（可选，用于 2FA）
      */
-    constructor(baseUrl, token = null, username = null, password = null, otpCode = null) {
+    constructor(baseUrl, token = null, username = null, password = null) {
         this.baseUrl = baseUrl.replace(/\/$/, ''); // 移除末尾斜杠
         this.token = token;
         this.username = username;
         this.password = password;
-        this.otpCode = otpCode;
         this.headers = {};
 
         if (this.token) {
@@ -80,9 +78,7 @@ class OpenListUploader {
             password: this.password
         };
 
-        if (this.otpCode) {
-            loginData.otp_code = this.otpCode;
-        }
+        
 
         try {
             console.log(`🔐 正在登录: ${this.username}`);

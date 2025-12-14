@@ -33,7 +33,7 @@
   <div class="wrap">
     <div class="left">
       <div class="cardTitle">设置</div>
-      <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击“开始转换上传”。配置会存到 uTools 数据库（dbStorage）。</div>
+      <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击"开始转换上传"。配置会存到 uTools 数据库（dbStorage）。</div>
 
       <div class="row">
         <label>OpenList Base URL</label>
@@ -48,10 +48,6 @@
         <input id="password" placeholder="密码" type="password" />
       </div>
       <div class="row">
-        <label>OTP Code（可选）</label>
-        <input id="otp_code" placeholder="两步验证码（如启用 2FA）" />
-      </div>
-      <div class="row">
         <label>远程目录 remoteDir</label>
         <input id="remote_dir" placeholder="例如：/谷歌云盘/资料" />
       </div>
@@ -61,7 +57,7 @@
         <button id="btnRun">开始转换上传</button>
       </div>
 
-      <div class="hint" style="margin-top: 10px;">提示：右侧日志支持滚动，点击“清空日志”可重置。</div>
+      <div class="hint" style="margin-top: 10px;">提示：右侧日志支持滚动，点击"清空日志"可重置。</div>
     </div>
 
     <div class="right">
@@ -76,6 +72,14 @@
   </div>
 
   <script>
+    // =========================
+    // 参考 utools-upassword 的 Home.js 设计：
+    // 在自定义 UI 里调用 utools.setSubInput() 启用顶部输入框
+    // =========================
+
+    // 当前输入的 URL（通过 setSubInput 获取）
+    let currentUrl = '';
+
     function escapeHtml(text) {
       return String(text)
         .replace(/&/g, '&amp;')
@@ -100,7 +104,6 @@
         base_url: document.getElementById('base_url')?.value?.trim(),
         username: document.getElementById('username')?.value?.trim(),
         password: document.getElementById('password')?.value ?? '',
-        otp_code: document.getElementById('otp_code')?.value?.trim(),
         remote_dir: document.getElementById('remote_dir')?.value?.trim() || '/wechat_articles'
       };
     }
@@ -113,7 +116,6 @@
       set('base_url', config.base_url);
       set('username', config.username);
       set('password', config.password ? config.password : '');
-      set('otp_code', config.otp_code);
       set('remote_dir', config.remote_dir || '/wechat_articles');
     }
 
@@ -124,7 +126,45 @@
       if (btnRun) btnRun.disabled = isRunning;
     }
 
+    async function doRun(url) {
+      if (!url) {
+        appendLog('❌ 请在顶部输入框粘贴微信公众号链接后再运行', 'error');
+        return;
+      }
+      setRunning(true);
+      try {
+        await window.wx2pdfApis.run(url);
+      } finally {
+        setRunning(false);
+      }
+    }
+
     async function init() {
+      // ✅ 参考 utools-upassword：在 onPluginEnter 里设置 setSubInput
+      window.utools.onPluginEnter(({ code, type, payload }) => {
+        // 设置顶部输入框（关键步骤！）
+        window.utools.setSubInput(({ text }) => {
+          currentUrl = text;
+        }, '粘贴微信公众号链接，回车开始');
+
+        // 如果是正则匹配进入（用户直接粘贴链接唤起插件），自动执行
+        if (type === 'regex' && payload) {
+          const url = String(payload).trim();
+          currentUrl = url;
+          window.utools.setSubInputValue(url);
+          doRun(url);
+        }
+      });
+
+      // 退出时清理输入框
+      window.utools.onPluginOut(() => {
+        try {
+          window.utools.removeSubInput();
+        } catch (e) {
+          // ignore
+        }
+      });
+
       // 订阅日志
       if (window.wx2pdfApis?.subscribeLog) {
         window.wx2pdfApis.subscribeLog((msg) => {
@@ -155,20 +195,12 @@
       };
 
       document.getElementById('btnRun').onclick = async () => {
-        const url = window.utools?.getSubInputValue?.() || '';
-        if (!url.trim()) {
-          appendLog('❌ 请在顶部输入框粘贴微信公众号链接后再运行', 'error');
-          return;
-        }
-        setRunning(true);
-        try {
-          await window.wx2pdfApis.run(url.trim());
-        } finally {
-          setRunning(false);
-        }
+        // 优先使用输入框的值，其次使用 currentUrl
+        const url = (window.utools?.getSubInputValue?.() || currentUrl || '').trim();
+        await doRun(url);
       };
 
-      appendLog('已就绪：请在顶部输入框粘贴公众号链接 → 回车；或点击“开始转换上传”。');
+      appendLog('已就绪：请在顶部输入框粘贴公众号链接 → 回车；或点击"开始转换上传"。');
     }
 
     init();

@@ -42,6 +42,75 @@ function sanitizeFilename(title) {
 }
 
 /**
+ * 从微信公众号文章 URL 提取一个稳定的标识（用于无法读取 DOM 标题时的兜底文件名）
+ * 例如：https://mp.weixin.qq.com/s/0iXYiHDNpNw4Oo-c0lIXGw -> 0iXYiHDNpNw4Oo-c0lIXGw
+ */
+function extractWechatIdFromUrl(url) {
+    try {
+        const u = new URL(url);
+        // 常见：/s/<id>
+        const m = (u.pathname || '').match(/\/s\/([A-Za-z0-9_-]+)/);
+        if (m && m[1]) return m[1];
+        // 兼容：某些分享链接带 __biz 等参数
+        const biz = u.searchParams.get('__biz');
+        const mid = u.searchParams.get('mid');
+        const idx = u.searchParams.get('idx');
+        if (biz || mid || idx) {
+            return [biz, mid, idx].filter(Boolean).join('_');
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function pickTitleFromUbrowserRunResult(r) {
+    // 兼容不同 uTools/ubrowser 版本：
+    // - 有的返回 { data: any }
+    // - 你这里返回的是 Array：[{ docTitle, ogTitle, activityNameText, href }]
+    try {
+        if (!r) return null;
+        let payload = null;
+        if (Array.isArray(r) && r.length > 0) payload = r[0];
+        else if (r.data !== undefined) payload = r.data;
+        else if (r[0] !== undefined) payload = r[0];
+
+        if (!payload) return null;
+
+        // payload 可能是字符串或对象
+        if (typeof payload === 'string') {
+            const s = payload.trim();
+            return s ? s : null;
+        }
+        if (typeof payload === 'object') {
+            const candidates = [payload.activityNameText, payload.ogTitle, payload.docTitle];
+            for (const c of candidates) {
+                if (typeof c === 'string' && c.trim()) return c.trim();
+            }
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function safeRenameFile(oldPath, newPath) {
+    try {
+        if (oldPath === newPath) return true;
+        if (!fs.existsSync(oldPath)) return false;
+        // 目标存在则先删，避免 rename 失败
+        if (fs.existsSync(newPath)) {
+            fs.unlinkSync(newPath);
+        }
+        fs.renameSync(oldPath, newPath);
+        return true;
+    } catch (e) {
+        console.log('⚠️ 重命名失败:', e && e.message ? e.message : String(e));
+        return false;
+    }
+}
+
+/**
  * 使用 uTools ubrowser 将微信公众号文章转换为 PDF
  * 
  * @param {string} url - 微信公众号文章链接
@@ -60,79 +129,25 @@ function wechatToPdfUbrowser(url, outputPath = null, waitForImages = true) {
 
             console.log(`📄 正在加载文章: ${url}`);
 
-            // 第一步：获取文章标题
+            // 先等待主要内容加载
             const timestamp = Date.now();
-            let articleTitle = `wechat_article_${timestamp}`;
+            const fallbackId = extractWechatIdFromUrl(url);
+            // 兜底标题：优先用文章 id（更稳定），否则才用时间戳
+            let articleTitle = fallbackId ? `wechat_${fallbackId}` : `wechat_article_${timestamp}`;
             let pdfPath = outputPath;
 
-            // 构建 ubrowser 链
-            const browser = utools.ubrowser
-                .goto(url)
-                .wait('#js_content', 10000);
+            console.log(`🧷 文件名兜底策略：${fallbackId ? '使用文章id' : '使用时间戳'} (${articleTitle})`);
 
-            if (waitForImages) {
-                console.log('🖼️  等待图片加载...');
-                browser.wait(3000); // 等待 3 秒让图片加载
-            }
-
-            console.log('📜 滚动加载内容...');
-
-            // 滚动页面
-            browser.evaluate(() => {
-                const scrollStep = () => {
-                    return new Promise((resolve) => {
-                        let totalHeight = 0;
-                        const distance = 100;
-                        const timer = setInterval(() => {
-                            const scrollHeight = document.body.scrollHeight;
-                            window.scrollBy(0, distance);
-                            totalHeight += distance;
-
-                            if (totalHeight >= scrollHeight) {
-                                clearInterval(timer);
-                                window.scrollTo(0, 0); // 回到顶部
-                                resolve();
-                            }
-                        }, 100);
-                    });
-                };
-                return scrollStep();
-            })
-                .wait(500)
-                // 获取标题
-                .evaluate(() => {
-                    const titleElement = document.querySelector('#activity-name');
-                    return titleElement ? titleElement.textContent.trim() : null;
-                });
-
-            // 如果没有指定输出路径，先运行获取标题
+            // 如果没有指定输出路径，先用兜底标题生成文件名（后续若能取到真标题，可再重命名）
             if (!pdfPath) {
-                browser.run({ show: false }).then(result => {
-                    if (result && result.data) {
-                        articleTitle = result.data || articleTitle;
-                    }
-
-                    console.log(`📝 文章标题: ${articleTitle}`);
-
-                    const safeTitle = sanitizeFilename(articleTitle);
-                    pdfPath = path.join(outputDir, `${safeTitle}.pdf`);
-
-                    console.log(`📕 生成 PDF: ${pdfPath}`);
-
-                    // 第二步：生成 PDF
-                    generatePdf(url, pdfPath, articleTitle, resolve, reject);
-                }).catch(error => {
-                    console.error('获取标题失败，使用默认标题:', error);
-                    pdfPath = path.join(outputDir, `${articleTitle}.pdf`);
-                    generatePdf(url, pdfPath, articleTitle, resolve, reject);
-                });
+                console.log(`📝 文章标题(兜底): ${articleTitle}`);
+                const safeTitle = sanitizeFilename(articleTitle);
+                pdfPath = path.join(outputDir, `${safeTitle}.pdf`);
+                console.log(`📕 生成 PDF: ${pdfPath}`);
+                generatePdf(url, pdfPath, articleTitle, outputDir, resolve, reject);
             } else {
                 // 直接生成 PDF
-                browser.run({ show: false }).then(() => {
-                    generatePdf(url, pdfPath, articleTitle, resolve, reject);
-                }).catch(error => {
-                    reject(error);
-                });
+                generatePdf(url, pdfPath, articleTitle, outputDir, resolve, reject);
             }
 
         } catch (error) {
@@ -147,7 +162,7 @@ function wechatToPdfUbrowser(url, outputPath = null, waitForImages = true) {
 /**
  * 生成 PDF 的辅助函数
  */
-function generatePdf(url, pdfPath, title, resolve, reject) {
+function generatePdf(url, pdfPath, title, outputDir, resolve, reject) {
     try {
         utools.ubrowser
             .goto(url)
@@ -175,13 +190,55 @@ function generatePdf(url, pdfPath, title, resolve, reject) {
 
                     console.log(`✅ PDF 生成成功: ${pdfPath} (${fileSizeMb} MB)`);
 
-                    resolve({
-                        success: true,
-                        pdf_path: pdfPath,
-                        title: title,
-                        file_size: fileSize,
-                        file_size_mb: fileSizeMb
-                    });
+                    // PDF 生成后再取标题，并在拿到标题后重命名 PDF（这样上传文件名就是标题）
+                    const finalize = (finalPath, finalTitle) => {
+                        resolve({
+                            success: true,
+                            pdf_path: finalPath,
+                            title: finalTitle,
+                            file_size: fileSize,
+                            file_size_mb: fileSizeMb
+                        });
+                    };
+
+                    try {
+                        utools.ubrowser
+                            .goto(url)
+                            .wait('#js_content', 10000)
+                            .wait(800)
+                            .evaluate(() => {
+                                const t = document.title || '';
+                                const og = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '';
+                                const a = (document.querySelector('#activity-name')?.textContent || '').trim();
+                                return { docTitle: t, ogTitle: og, activityNameText: a, href: location.href };
+                            })
+                            .run({ show: false })
+                            .then(r => {
+                                const realTitle = pickTitleFromUbrowserRunResult(r);
+                                if (!realTitle) {
+                                    console.log('⚠️ 未获取到标题，继续使用兜底文件名');
+                                    finalize(pdfPath, title);
+                                    return;
+                                }
+                                console.log('📝 获取到文章标题:', realTitle);
+
+                                const safeTitle = sanitizeFilename(realTitle);
+                                const newPath = path.join(outputDir, `${safeTitle}.pdf`);
+                                if (safeRenameFile(pdfPath, newPath)) {
+                                    console.log('✅ 已按标题重命名:', newPath);
+                                    finalize(newPath, realTitle);
+                                } else {
+                                    finalize(pdfPath, realTitle);
+                                }
+                            })
+                            .catch(e => {
+                                console.log('⚠️ 获取标题失败，继续使用兜底文件名:', e && e.message ? e.message : String(e));
+                                finalize(pdfPath, title);
+                            });
+                    } catch (e) {
+                        console.log('⚠️ 标题流程启动失败，继续使用兜底文件名:', e && e.message ? e.message : String(e));
+                        finalize(pdfPath, title);
+                    }
                 } else {
                     reject(new Error('PDF 文件生成失败'));
                 }
