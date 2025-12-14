@@ -20,7 +20,15 @@ const OpenListUploader = require('./openListUploader');
  * @param {string} localOutputDir - 本地输出目录
  * @returns {Promise<Object>} 处理结果
  */
-async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles', keepLocal = true, localOutputDir = 'pdfs') {
+async function wechatToCloud(
+    url,
+    openlistConfig,
+    remoteDir = '/wechat_articles',
+    keepLocal = true,
+    localOutputDir = 'pdfs',
+    logger = null
+) {
+    const log = typeof logger === 'function' ? logger : () => {};
     const result = {
         success: true,
         url: url,
@@ -29,9 +37,9 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
 
     try {
         // 步骤 1: 转换为 PDF
-        console.log('='.repeat(60));
-        console.log('步骤 1: 转换微信文章为 PDF');
-        console.log('='.repeat(60));
+    log('='.repeat(60));
+    log('步骤 1: 转换微信文章为 PDF');
+    log('='.repeat(60));
 
         // 保证 pdfs 目录在 asar 包外
         let outputDir;
@@ -61,13 +69,13 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
             size_mb: pdfResult.file_size_mb
         });
 
-        console.log(`✅ PDF 生成成功: ${pdfPath}`);
-        console.log(`   文件大小: ${pdfResult.file_size_mb} MB`);
+    log(`✅ PDF 生成成功: ${pdfPath}`);
+    log(`   文件大小: ${pdfResult.file_size_mb} MB`);
 
         // 步骤 2: 上传到云盘
-        console.log('\n' + '='.repeat(60));
-        console.log('步骤 2: 上传到 OpenList 云盘');
-        console.log('='.repeat(60));
+    log('\n' + '='.repeat(60));
+    log('步骤 2: 上传到 OpenList 云盘');
+    log('='.repeat(60));
 
         const uploader = new OpenListUploader(
             openlistConfig.base_url,
@@ -81,12 +89,12 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
 
         // 确保远程目录存在
         if (remoteDir !== '/') {
-            console.log(`📁 创建远程目录: ${remoteDir}`);
+            log(`📁 创建远程目录: ${remoteDir}`);
             const mkdirResult = await uploader.createDirectory(remoteDir);
             if (mkdirResult.success) {
-                console.log('✅ 目录创建成功');
+                log('✅ 目录创建成功');
             } else {
-                console.log(`⚠️  目录可能已存在: ${mkdirResult.message || ''}`);
+                log(`⚠️  目录可能已存在: ${mkdirResult.message || ''}`);
             }
         }
 
@@ -100,7 +108,7 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
                 success: true,
                 remote_path: uploadResult.remote_path
             });
-            console.log(`✅ 上传成功: ${uploadResult.remote_path}`);
+            log(`✅ 上传成功: ${uploadResult.remote_path}`);
         } else {
             result.success = false;
             result.steps.push({
@@ -108,20 +116,20 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
                 success: false,
                 error: uploadResult.error
             });
-            console.log(`❌ 上传失败: ${uploadResult.error}`);
+            log(`❌ 上传失败: ${uploadResult.error}`);
             return result;
         }
 
         // 步骤 3: 清理本地文件（自动删除）
         try {
             fs.unlinkSync(pdfPath);
-            console.log(`✅ 已删除本地文件: ${pdfPath}`);
+            log(`✅ 已删除本地文件: ${pdfPath}`);
             result.steps.push({
                 step: 'cleanup',
                 success: true
             });
         } catch (error) {
-            console.log(`⚠️  删除本地文件失败: ${error.message}`);
+            log(`⚠️  删除本地文件失败: ${error.message}`);
         }
 
         return result;
@@ -129,7 +137,7 @@ async function wechatToCloud(url, openlistConfig, remoteDir = '/wechat_articles'
     } catch (error) {
         result.success = false;
         result.error = `处理异常: ${error.message}`;
-        console.log(`❌ 处理异常: ${error.message}`);
+        log(`❌ 处理异常: ${error.message}`);
         return result;
     }
 }

@@ -4,14 +4,23 @@
   "logo": "logo.png",
   "features": [
     {
-      "code": "wx2py",
-      "explain": "微信公众号文章转PDF并上传云盘",
+      "code": "wx2pdf-ui",
+      "explain": "微信公众号文章转PDF并上传云盘（打开设置/日志界面）",
+      "main": "ui.html",
       "cmds": [
-        "wx2py",
+        "wx2pdf",
         "微信转PDF",
+        "wx2pdf设置",
+        "wx2pdf日志"
+      ]
+    },
+    {
+      "code": "wx2pdf",
+      "explain": "微信公众号文章转PDF并上传云盘（粘贴链接后静默处理）",
+      "cmds": [
         {
           "type": "regex",
-          "label": "转换微信文章为PDF",
+          "label": "转换微信文章为PDF（无界面）",
           "match": "/^https?:\\/\\/mp\\.weixin\\.qq\\.com\\/.*$/i"
         }
       ]

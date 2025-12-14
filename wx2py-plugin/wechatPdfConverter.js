@@ -4,8 +4,23 @@
 // ...existing code...
  */
 
+
 const fs = require('fs');
 const path = require('path');
+
+// 全局 publishLog，兼容 uTools preload 环境和 Node 环境
+let publishLog = (text, level = 'info') => {
+    if (typeof window !== 'undefined' && window.wx2pdfApis && typeof window.wx2pdfApis.publishLog === 'function') {
+        window.wx2pdfApis.publishLog(text, level);
+    } else if (typeof global !== 'undefined' && global.publishLog) {
+        global.publishLog(text, level);
+    } else {
+        // fallback: 控制台
+        if (level === 'error') console.error(text);
+        else if (level === 'warn') console.warn(text);
+        else console.log(text);
+    }
+};
 
 // 兼容 uTools 环境，确保 pdfs 目录在 asar 包外
 const getPdfsDir = () => {
@@ -127,7 +142,7 @@ function wechatToPdfUbrowser(url, outputPath = null, waitForImages = true) {
                 fs.mkdirSync(outputDir, { recursive: true });
             }
 
-            console.log(`📄 正在加载文章: ${url}`);
+            publishLog(`📄 正在加载文章: ${url}`);
 
             // 先等待主要内容加载
             const timestamp = Date.now();
@@ -136,14 +151,13 @@ function wechatToPdfUbrowser(url, outputPath = null, waitForImages = true) {
             let articleTitle = fallbackId ? `wechat_${fallbackId}` : `wechat_article_${timestamp}`;
             let pdfPath = outputPath;
 
-            console.log(`🧷 文件名兜底策略：${fallbackId ? '使用文章id' : '使用时间戳'} (${articleTitle})`);
+            publishLog(`🧷 临时文件名：${articleTitle}`);
 
             // 如果没有指定输出路径，先用兜底标题生成文件名（后续若能取到真标题，可再重命名）
             if (!pdfPath) {
-                console.log(`📝 文章标题(兜底): ${articleTitle}`);
                 const safeTitle = sanitizeFilename(articleTitle);
                 pdfPath = path.join(outputDir, `${safeTitle}.pdf`);
-                console.log(`📕 生成 PDF: ${pdfPath}`);
+                publishLog(`📕 生成 PDF: ${pdfPath}`);
                 generatePdf(url, pdfPath, articleTitle, outputDir, resolve, reject);
             } else {
                 // 直接生成 PDF
@@ -167,13 +181,70 @@ function generatePdf(url, pdfPath, title, outputDir, resolve, reject) {
         utools.ubrowser
             .goto(url)
             .wait('#js_content', 10000)
-            .wait(2000)
+            // 1. 先滚动到底部，触发所有懒加载图片
             .evaluate(() => {
-                // 滚动到底部再回到顶部
-                window.scrollTo(0, document.body.scrollHeight);
-                setTimeout(() => window.scrollTo(0, 0), 500);
+                // 更慢速分步滚动到底部，实时输出进度
+                return new Promise(resolve => {
+                    let total = 0;
+                    const step = 120;
+                    const max = document.body.scrollHeight;
+                    let lastPercent = -1;
+                    function publishProgress(percent) {
+                        // 通过 preload 注入的 publishLog
+                        if (window.wx2pdfApis && typeof window.wx2pdfApis.publishLog === 'function') {
+                            window.wx2pdfApis.publishLog(`滚动加载进度：${percent}%`);
+                        }
+                    }
+                    function scrollStep() {
+                        window.scrollBy(0, step);
+                        total += step;
+                        let percent = Math.min(100, Math.round((total / max) * 100));
+                        if (percent !== lastPercent) {
+                            publishProgress(percent);
+                            lastPercent = percent;
+                        }
+                        if (total < max) {
+                            setTimeout(scrollStep, 180);
+                        } else {
+                            setTimeout(() => {
+                                window.scrollTo(0, document.body.scrollHeight);
+                                publishProgress(100);
+                                resolve(true);
+                            }, 400);
+                        }
+                    }
+                    publishProgress(0);
+                    scrollStep();
+                });
             })
-            .wait(1000)
+            .wait(1200)
+            // 2. 等待所有图片加载完成
+            .evaluate(() => {
+                const imgs = Array.from(document.images);
+                let loaded = 0;
+                return new Promise((resolve) => {
+                    if (imgs.length === 0) return resolve(true);
+                    imgs.forEach(img => {
+                        if (img.complete) {
+                            loaded++;
+                            if (loaded === imgs.length) resolve(true);
+                        } else {
+                            img.onload = img.onerror = () => {
+                                loaded++;
+                                if (loaded === imgs.length) resolve(true);
+                            };
+                        }
+                    });
+                });
+            })
+            .wait(500)
+            // 3. 滚回顶部
+            .evaluate(() => {
+                window.scrollTo(0, 0);
+                return true;
+            })
+            .wait(500)
+            // 4. 生成 PDF
             .pdf({
                 pageSize: 'A4',
                 printBackground: true,
@@ -188,7 +259,7 @@ function generatePdf(url, pdfPath, title, outputDir, resolve, reject) {
                     const fileSize = stats.size;
                     const fileSizeMb = (fileSize / 1024 / 1024).toFixed(2);
 
-                    console.log(`✅ PDF 生成成功: ${pdfPath} (${fileSizeMb} MB)`);
+                    publishLog(`✅ PDF 生成成功: ${pdfPath} (${fileSizeMb} MB)`);
 
                     // PDF 生成后再取标题，并在拿到标题后重命名 PDF（这样上传文件名就是标题）
                     const finalize = (finalPath, finalTitle) => {
@@ -216,27 +287,27 @@ function generatePdf(url, pdfPath, title, outputDir, resolve, reject) {
                             .then(r => {
                                 const realTitle = pickTitleFromUbrowserRunResult(r);
                                 if (!realTitle) {
-                                    console.log('⚠️ 未获取到标题，继续使用兜底文件名');
+                                    publishLog('⚠️ 未获取到标题，继续使用临时文件名', 'warn');
                                     finalize(pdfPath, title);
                                     return;
                                 }
-                                console.log('📝 获取到文章标题:', realTitle);
+                                publishLog(`📝 获取到文章标题: ${realTitle}`);
 
                                 const safeTitle = sanitizeFilename(realTitle);
                                 const newPath = path.join(outputDir, `${safeTitle}.pdf`);
                                 if (safeRenameFile(pdfPath, newPath)) {
-                                    console.log('✅ 已按标题重命名:', newPath);
+                                    publishLog(`✅ 已按标题重命名: ${newPath}`);
                                     finalize(newPath, realTitle);
                                 } else {
                                     finalize(pdfPath, realTitle);
                                 }
                             })
                             .catch(e => {
-                                console.log('⚠️ 获取标题失败，继续使用兜底文件名:', e && e.message ? e.message : String(e));
+                                publishLog(`⚠️ 获取标题失败，继续使用临时文件名: ${e && e.message ? e.message : String(e)}`, 'warn');
                                 finalize(pdfPath, title);
                             });
                     } catch (e) {
-                        console.log('⚠️ 标题流程启动失败，继续使用兜底文件名:', e && e.message ? e.message : String(e));
+                        publishLog(`⚠️ 标题流程启动失败，继续使用临时文件名: ${e && e.message ? e.message : String(e)}`, 'warn');
                         finalize(pdfPath, title);
                     }
                 } else {

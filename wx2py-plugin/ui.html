@@ -133,7 +133,7 @@
       }
       setRunning(true);
       try {
-        await window.wx2pdfApis.run(url);
+        return await window.wx2pdfApis.run(url);
       } finally {
         setRunning(false);
       }
@@ -147,12 +147,36 @@
           currentUrl = text;
         }, '粘贴微信公众号链接，回车开始');
 
-        // 如果是正则匹配进入（用户直接粘贴链接唤起插件），自动执行
+        // regex 触发时：按“无界面”体验处理（uTools 限制 main 必须是 html，因此这里自动隐藏窗口）
         if (type === 'regex' && payload) {
           const url = String(payload).trim();
           currentUrl = url;
-          window.utools.setSubInputValue(url);
-          doRun(url);
+          try { window.utools.setSubInputValue(url); } catch (e) { /* ignore */ }
+
+          // 立刻隐藏主窗口，避免跳到 UI
+          try { window.utools.hideMainWindow(); } catch (e) { /* ignore */ }
+
+          // 右下角通知（不同版本兼容）
+          try {
+            if (window.utools.showNotification) window.utools.showNotification('开始处理：微信文章 -> PDF -> OpenList');
+            else if (window.utools.showToast) window.utools.showToast('开始处理：微信文章 -> PDF -> OpenList');
+          } catch (e) { /* ignore */ }
+
+          // 后台执行
+          doRun(url).then((res) => {
+            try {
+              const remotePath = res?.steps?.find?.(s => s?.step === 'cloud_upload')?.remote_path;
+              const msg = remotePath ? `上传成功: ${remotePath}` : '处理完成';
+              if (window.utools.showNotification) window.utools.showNotification(msg);
+              else if (window.utools.showToast) window.utools.showToast(msg);
+            } catch (e) { /* ignore */ }
+          }).catch((err) => {
+            try {
+              const msg = '处理失败：' + (err?.message || String(err));
+              if (window.utools.showNotification) window.utools.showNotification(msg);
+              else if (window.utools.showToast) window.utools.showToast(msg);
+            } catch (e) { /* ignore */ }
+          });
         }
       });
 
