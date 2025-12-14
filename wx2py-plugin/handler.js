@@ -1,7 +1,7 @@
 /**
  * 微信公众号文章转 PDF 并上传到 OpenList 云盘
  * 整合 wechatPdfConverter.js 和 OpenList API
- * 对应 Python 的 handler.py
+// ...existing code...
  */
 
 const fs = require('fs');

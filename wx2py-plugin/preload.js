@@ -3,7 +3,7 @@ const path = require('path');
 
 /**
  * 执行 JavaScript 处理函数
- * 替代原来的 Python 脚本执行
+// ...existing code...
  */
 async function executeJavaScriptHandler(url, callbackSetList) {
   // 维护日志列表

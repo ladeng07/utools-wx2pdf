@@ -1,7 +1,7 @@
 /**
  * 微信公众号文章转 PDF
  * 使用 uTools ubrowser 实现高质量 PDF 转换
- * 对应 Python 的 local_pdf_converter.py
+// ...existing code...
  */
 
 const fs = require('fs');
