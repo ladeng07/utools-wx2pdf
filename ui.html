@@ -33,7 +33,7 @@
   <div class="wrap">
     <div class="left">
       <div class="cardTitle">设置</div>
-      <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击"开始转换上传"。配置会存到 uTools 数据库（dbStorage）。</div>
+  <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击"开始转换上传"。配置会存到 uTools 数据库（utools.db）。</div>
 
       <div class="row">
         <label>OpenList Base URL</label>
@@ -109,14 +109,15 @@
     }
 
     function fillForm(config = {}) {
+      const openlist = config?.providers?.openlist || config || {};
       const set = (id, v) => {
         const el = document.getElementById(id);
         if (el) el.value = v ?? '';
       };
-      set('base_url', config.base_url);
-      set('username', config.username);
-      set('password', config.password ? config.password : '');
-      set('remote_dir', config.remote_dir || '/wechat_articles');
+      set('base_url', openlist.base_url);
+      set('username', openlist.username);
+      set('password', openlist.password ? openlist.password : '');
+      set('remote_dir', openlist.remote_dir || '/wechat_articles');
     }
 
     function setRunning(isRunning) {
@@ -214,6 +215,9 @@
           window.utools?.showNotification?.(err);
           return;
         }
+        // 保存后刷新配置，确保回填
+        const newCfg = await window.wx2pdfApis.getConfig();
+        fillForm(newCfg || {});
         appendLog('✅ 设置已保存到 dbStorage', 'success');
         window.utools?.showNotification?.('设置已保存');
       };

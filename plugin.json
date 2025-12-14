@@ -26,4 +26,31 @@
       ]
     }
   ]
+  ,
+  "setting": [
+    {
+      "label": "OpenList 服务器地址",
+      "key": "base_url",
+      "type": "text",
+      "default": "http://192.168.8.229:5246"
+    },
+    {
+      "label": "登录用户名",
+      "key": "username",
+      "type": "text",
+      "default": "LMark"
+    },
+    {
+      "label": "登录密码",
+      "key": "password",
+      "type": "password",
+      "default": "hnx12345"
+    },
+    {
+      "label": "上传目标路径",
+      "key": "remote_dir",
+      "type": "text",
+      "default": "/谷歌云盘/资料"
+    }
+  ]
 }

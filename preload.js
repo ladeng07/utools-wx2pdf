@@ -1,4 +1,4 @@
-const { wechatToCloud, loadConfig, loadConfigFromDb, saveConfigToDb } = require('./handler');
+const { wechatToCloud, getConfigFromDb, saveConfigToDb, validateConfig } = require('./handler');
 
 // =========================
 // 参考 utools-upassword 项目的设计模式：
@@ -7,8 +7,6 @@ const { wechatToCloud, loadConfig, loadConfigFromDb, saveConfigToDb } = require(
 // 3. **不使用 window.exports**（避免与自定义UI冲突）
 // 4. 在 ui.html 里调用 utools.setSubInput() 启用顶部输入框
 // =========================
-
-const DB_KEY = 'openlist_config';
 
 const logSubscribers = new Set();
 function publishLog(text, level = 'info') {
@@ -22,26 +20,8 @@ function publishLog(text, level = 'info') {
   }
 }
 
-function validateConfig(config) {
-  if (!config.base_url) return '请填写 base_url';
-  if (!config.username) return '请填写 username';
-  if (!config.password) return '请填写 password';
-  if (!config.remote_dir) return '请填写 remote_dir';
-  return null;
-}
-
 function readConfig() {
-  // 优先 dbStorage，fallback config.yml
-  let cfg = loadConfigFromDb();
-  if (!cfg) {
-    cfg = loadConfig('config.yml');
-    if (cfg) {
-      // 兼容旧配置：把 remote_dir 默认补上
-      cfg.remote_dir = cfg.remote_dir || '/wechat_articles';
-      saveConfigToDb(cfg);
-    }
-  }
-  return cfg || { remote_dir: '/wechat_articles' };
+  return getConfigFromDb();
 }
 
 async function runTask(url) {
@@ -58,10 +38,12 @@ async function runTask(url) {
     throw new Error(err);
   }
 
+  const openlistCfg = cfg.providers.openlist;
+
   publishLog('='.repeat(60));
   publishLog('开始处理：微信文章 -> PDF -> OpenList', 'info');
   publishLog(`URL: ${url}`, 'info');
-  publishLog(`remoteDir: ${cfg.remote_dir}`, 'info');
+  publishLog(`remoteDir: ${openlistCfg.remote_dir}`, 'info');
   publishLog('='.repeat(60));
 
   // 注意：publishLog 内部已经会 console 输出；这里不要再重写 console.log -> publishLog，避免递归。
@@ -69,8 +51,8 @@ async function runTask(url) {
   try {
     const result = await wechatToCloud(
       url,
-      cfg,
-      cfg.remote_dir,
+      openlistCfg,
+      openlistCfg.remote_dir,
       false,
       'pdfs',
       (line) => publishLog(String(line), 'info')
@@ -95,9 +77,23 @@ async function runTask(url) {
 window.wx2pdfApis = {
   getConfig: async () => readConfig(),
   saveConfig: async (config) => {
-    const err = validateConfig(config);
+    const current = readConfig();
+    const next = {
+      ...current,
+      activeProvider: 'openlist',
+      providers: {
+        ...current.providers,
+        openlist: {
+          base_url: (config.base_url || '').trim(),
+          username: (config.username || '').trim(),
+          password: config.password || '',
+          remote_dir: (config.remote_dir || '/wechat_articles').trim() || '/wechat_articles'
+        }
+      }
+    };
+    const err = validateConfig(next);
     if (err) return err;
-    saveConfigToDb(config);
+    await saveConfigToDb(next);
     return null;
   },
   subscribeLog: (fn) => {
@@ -170,10 +166,12 @@ function createNoneModeHandler() {
             return;
           }
 
+          const openlistCfg = cfg.providers.openlist;
+
           const result = await wechatToCloud(
             url,
-            cfg,
-            cfg.remote_dir,
+            openlistCfg,
+            openlistCfg.remote_dir,
             false,
             'pdfs',
             () => {}

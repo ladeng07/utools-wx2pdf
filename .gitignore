@@ -12,10 +12,10 @@ env/
 .vscode/
 
 # uTools插件临时目录
-utools-wx2py-*
+utools-wx2pdf-*
 
-# Playwright
-playwright-report/
+# 生成的 PDF 输出目录（运行时会生成/更新）
+pdfs/
 
 # 系统文件
 .DS_Store
@@ -31,5 +31,7 @@ Thumbs.db
 # uTools 打包输出
 *.asar
 
-# 配置和敏感信息
-config.yml
+# 配置已存储在 utools.db，不再使用 config.yml 文件
+
+# macOS / Windows 资源文件
+Icon?
