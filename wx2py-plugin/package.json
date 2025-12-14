@@ -1,0 +1,20 @@
+{
+  "name": "wx2py-plugin",
+  "version": "2.0.0",
+  "description": "uTools 插件：微信公众号文章转 PDF 并上传到 OpenList 云盘。使用 JavaScript + uTools ubrowser 实现。",
+  "main": "preload.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "utools",
+    "wechat",
+    "pdf",
+    "openlist"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "js-yaml": "^4.1.1"
+  }
+}

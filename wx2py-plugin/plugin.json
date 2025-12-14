@@ -4,13 +4,13 @@
   "features": [
     {
       "code": "wx2py",
-      "explain": "微信公众号链接转Python",
+      "explain": "微信公众号文章转PDF并上传云盘",
       "cmds": [
-        "wx2py", 
-        "微信转Python",
+        "wx2py",
+        "微信转PDF",
         {
           "type": "regex",
-          "label": "Python处理微信文章",
+          "label": "转换微信文章为PDF",
           "match": "/^https?:\\/\\/mp\\.weixin\\.qq\\.com\\/.*$/i"
         }
       ]
