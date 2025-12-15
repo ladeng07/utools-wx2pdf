@@ -22,6 +22,114 @@ const CONFIG_DOC_ID = 'wx2pdf_config';
  * @param {string} localOutputDir - 本地输出目录
  * @returns {Promise<Object>} 处理结果
  */
+// =========================
+// 配置存储（uTools 官方 DB：utools.db）
+// Schema 可扩展：providers.openlist / providers.webdav...
+// =========================
+
+function defaultConfig() {
+    return {
+        activeProvider: 'openlist',
+        providers: {
+            openlist: {
+                base_url: '',
+                username: '',
+                password: '',
+                remote_dir: '/wechat_articles'
+            },
+            // 预留：后续新增不同网盘源时用（当前不启用）
+            webdav: {
+                base_url: '',
+                username: '',
+                password: '',
+                remote_dir: '/wechat_articles'
+            }
+        }
+    };
+}
+
+function getConfigFromDb() {
+    const doc = utools.db.get(CONFIG_DOC_ID);
+    const base = defaultConfig();
+    let merged = { ...base };
+    if (doc && doc.data) {
+        merged = {
+            ...base,
+            ...doc.data,
+            providers: {
+                ...base.providers,
+                ...(doc.data.providers || {})
+            }
+        };
+    }
+    // 保证 providers.openlist 总是存在
+    if (!merged.providers) merged.providers = {};
+    if (!merged.providers.openlist) merged.providers.openlist = { base_url: '', username: '', password: '', remote_dir: '/wechat_articles' };
+    return merged;
+}
+
+    function saveConfigToDb(config) {
+        // 获取旧文档以拿到 _rev，确保更新成功
+        const oldDoc = utools.db.get(CONFIG_DOC_ID);
+
+        const base = defaultConfig();
+        const merged = {
+            ...base,
+            ...(config || {}),
+            providers: {
+                ...base.providers,
+                ...((config && config.providers) ? config.providers : {})
+            }
+        };
+        const openlist = merged.providers.openlist || {};
+        
+        // 修正：仅在值为 undefined/null 时使用默认值，允许用户设置为空字符串（虽然 validate 会拦截）
+        // 避免强制覆盖用户输入
+        let remoteDir = openlist.remote_dir;
+        if (remoteDir === undefined || remoteDir === null) {
+            remoteDir = '/wechat_articles';
+        }
+        
+        merged.providers.openlist = {
+            base_url: (openlist.base_url || '').trim(),
+            username: (openlist.username || '').trim(),
+            password: openlist.password || '',
+            remote_dir: String(remoteDir).trim() || '/wechat_articles'
+        };
+        
+        const doc = {
+            _id: CONFIG_DOC_ID,
+            data: merged
+        };
+        
+        if (oldDoc && oldDoc._rev) {
+            doc._rev = oldDoc._rev;
+        }
+        
+        // 返回 Promise 以便 await
+        return Promise.resolve(utools.db.put(doc));
+    }function validateConfig(cfg) {
+    const active = cfg?.activeProvider || 'openlist';
+    if (active !== 'openlist') return `暂不支持网盘源：${active}`;
+
+    const c = cfg?.providers?.openlist || {};
+    if (!c.base_url) return '请填写 OpenList base_url';
+    if (!c.username) return '请填写 OpenList username';
+    if (!c.password) return '请填写 OpenList password';
+    if (!c.remote_dir) return '请填写 OpenList remote_dir';
+    return null;
+}
+
+/**
+ * 完整流程：微信文章 -> PDF -> 云盘
+ * 
+ * @param {string} url - 微信公众号文章链接
+ * @param {Object} openlistConfig - OpenList 配置，包含 base_url 和 token
+ * @param {string} remoteDir - 云盘目标目录
+ * @param {boolean} keepLocal - 是否保留本地文件
+ * @param {string} localOutputDir - 本地输出目录
+ * @returns {Promise<Object>} 处理结果
+ */
 async function wechatToCloud(
     url,
     openlistConfig,
@@ -71,99 +179,59 @@ async function wechatToCloud(
             size_mb: pdfResult.file_size_mb
         });
 
-    log(`✅ PDF 生成成功: ${pdfPath}`);
-    log(`   文件大小: ${pdfResult.file_size_mb} MB`);
+        log(`✅ PDF 生成成功: ${pdfPath}`);
+        log(`   文件大小: ${pdfResult.file_size_mb} MB`);
 
         // 步骤 2: 上传到云盘
-    log('\n' + '='.repeat(60));
+        log('\n' + '='.repeat(60));
+        log('步骤 2: 上传到 OpenList 云盘');
+        log('='.repeat(60));
 
-    // =========================
-    // 配置存储（uTools 官方 DB：utools.db）
-    // Schema 可扩展：providers.openlist / providers.webdav...
-    // =========================
+        const uploader = new OpenListUploader(
+            openlistConfig.base_url,
+            null,
+            openlistConfig.username,
+            openlistConfig.password
+        );
 
-    function defaultConfig() {
-        return {
-            activeProvider: 'openlist',
-            providers: {
-                openlist: {
-                    base_url: '',
-                    username: '',
-                    password: '',
-                    remote_dir: '/wechat_articles'
-                },
-                // 预留：后续新增不同网盘源时用（当前不启用）
-                webdav: {
-                    base_url: '',
-                    username: '',
-                    password: '',
-                    remote_dir: '/wechat_articles'
-                }
-            }
-        };
-    }
-
-    function getConfigFromDb() {
-        const doc = utools.db.get(CONFIG_DOC_ID);
-        const base = defaultConfig();
-        let merged = { ...base };
-        if (doc && doc.data) {
-            merged = {
-                ...base,
-                ...doc.data,
-                providers: {
-                    ...base.providers,
-                    ...(doc.data.providers || {})
-                }
-            };
+        await uploader.initialize();
+        
+        const uploadResult = await uploader.uploadFile(pdfPath, remoteDir);
+        
+        if (!uploadResult.success) {
+             result.success = false;
+             result.error = `上传失败: ${uploadResult.error}`;
+             return result;
         }
-        // 保证 providers.openlist 总是存在
-        if (!merged.providers) merged.providers = {};
-        if (!merged.providers.openlist) merged.providers.openlist = { base_url: '', username: '', password: '', remote_dir: '/wechat_articles' };
-        return merged;
+
+        result.steps.push({
+            step: 'cloud_upload',
+            success: true,
+            remote_path: uploadResult.remote_path,
+            file_name: uploadResult.file_name
+        });
+
+        log(`✅ 上传成功: ${uploadResult.remote_path}`);
+
+        if (!keepLocal) {
+            fs.unlinkSync(pdfPath);
+            log(`🗑️ 已删除本地文件: ${pdfPath}`);
+        }
+
+        return result;
+
+    } catch (error) {
+        result.success = false;
+        result.error = error.message;
+        log(`❌ 发生错误: ${error.message}`);
+        return result;
     }
+}
 
-    function saveConfigToDb(config) {
-        const base = defaultConfig();
-        const merged = {
-            ...base,
-            ...(config || {}),
-            providers: {
-                ...base.providers,
-                ...((config && config.providers) ? config.providers : {})
-            }
-        };
-        const openlist = merged.providers.openlist || {};
-        merged.providers.openlist = {
-            base_url: (openlist.base_url || '').trim(),
-            username: (openlist.username || '').trim(),
-            password: openlist.password || '',
-            remote_dir: (openlist.remote_dir || '/wechat_articles').trim() || '/wechat_articles'
-        };
-        const doc = {
-            _id: CONFIG_DOC_ID,
-            data: merged
-        };
-        // 返回 Promise 以便 await
-        return Promise.resolve(utools.db.put(doc));
-    }
-
-    function validateConfig(cfg) {
-        const active = cfg?.activeProvider || 'openlist';
-        if (active !== 'openlist') return `暂不支持网盘源：${active}`;
-
-        const c = cfg?.providers?.openlist || {};
-        if (!c.base_url) return '请填写 OpenList base_url';
-        if (!c.username) return '请填写 OpenList username';
-        if (!c.password) return '请填写 OpenList password';
-        if (!c.remote_dir) return '请填写 OpenList remote_dir';
-        return null;
-    }
-
-    module.exports = {
-        wechatToCloud,
-        getConfigFromDb,
-        saveConfigToDb,
-        validateConfig
-    };
+module.exports = {
+    wechatToCloud,
+    getConfigFromDb,
+    saveConfigToDb,
+    validateConfig
+};
 

@@ -1,49 +1,80 @@
-# uTools 插件：微信文章转 PDF 云盘
+# uTools 微信文章转 PDF 云盘插件
 
-这是一个 uTools 插件，使用“模板插件”模式。
-功能：在 uTools 中输入微信公众号链接，自动转为 PDF 并上传到云盘。
+一个 uTools 插件，可将微信公众号文章自动转换为 PDF 并上传到 OpenList 云盘。
 
-## 目录结构
+## ✨ 功能特性
 
-- `plugin.json`: 插件配置文件
-- `preload.js`: 插件主逻辑（Node.js 环境），负责 UI 交互与 PDF 转换、上传
+- 🔄 **自动转换**：使用 uTools 内置浏览器 (ubrowser) 将微信公众号文章转为 PDF
+- ☁️ **云端存储**：自动上传到 OpenList 云盘，支持自定义目录
+- 🚀 **双模式支持**：
+  - **静默模式**：直接粘贴微信链接，后台自动处理
+  - **界面模式**：查看日志、管理配置
+- 📦 **零依赖**：纯 JavaScript 实现，无需安装 Python 或其他外部工具
 
-## 使用方法
+## 📥 安装
 
-1. 将本文件夹放入 uTools 插件目录（或在开发者工具中加载）。
-2. 在 uTools 中输入关键词 `wx2py` 或 `微信转 PDF` 进入插件。
-3. 在输入框中粘贴微信公众号链接。
-4. 列表会显示“转为 PDF 并上传”，按回车执行。
-5. 执行结果会通过系统通知显示。
+1. 下载插件文件夹
+2. 打开 uTools 设置 → 插件 → 开发者工具
+3. 点击"加载插件"并选择本插件目录
+4. 插件安装完成
 
+## ⚙️ 配置
 
-```
+首次使用前需要配置 OpenList 云盘信息：
 
-## 依赖安装
+1. 在 uTools 搜索框输入 `wx2pdf设置`（或 `微信转PDF`）
+2. 进入设置界面，填写以下信息：
+   - **OpenList 服务器地址**：你的 OpenList 服务器 URL（如 `http://192.168.1.100:5246`）
+   - **登录用户名**：OpenList 账号用户名
+   - **登录密码**：OpenList 账号密码
+   - **上传目标路径**：云盘中存储 PDF 的目录（如 `/文档/微信文章`）
+3. 保存配置
 
-本插件依赖 Python 3 和以下库：
+> **提示**：也可以在 uTools 设置 → 插件 → 微信文章转 PDF 中直接配置。
 
-```bash
-pip install requests pyyaml playwright
-playwright install chromium
-```
+## 📖 使用方法
 
-## 配置说明
+### 方式一：静默模式（推荐）
 
-在使用前，请打开插件目录下的 `config.yml` 文件，填入你的 OpenList 账号信息：
+1. 复制微信公众号文章链接（形如 `https://mp.weixin.qq.com/...`）
+2. 呼出 uTools（默认快捷键 `Alt + Space`）
+3. 粘贴链接后直接回车
+4. 插件会在后台自动处理，完成后显示系统通知
 
-```yaml
-openlist:
-  base_url: "https://fox.oplist.org"
-  username: "your_username"
-  password: "your_password"
-```
+### 方式二：界面模式
 
-## 目录结构
+1. 呼出 uTools，输入 `wx2pdf` 或 `微信转PDF`
+2. 在打开的界面中：
+   - 粘贴微信文章链接并点击"转换"
+   - 查看实时转换日志
+   - 管理配置信息
 
-- `plugin.json`: 插件配置文件
-- `preload.js`: 插件主逻辑
-- `handler.py`: 主 Python 脚本（负责调用转换和上传）
-- `local_pdf_converter.py`: PDF 转换工具库
-- `config.yml`: 配置文件
+## 📝 支持的链接格式
 
+- 微信公众号文章：`https://mp.weixin.qq.com/s/...`
+- 仅支持微信公众号平台的文章链接
+
+## 🛠️ 技术实现
+
+- **PDF 转换**：基于 uTools 内置的 ubrowser（可编程浏览器）
+- **云盘上传**：通过 OpenList API 实现文件上传
+- **数据存储**：使用 uTools 官方数据库 (utools.db) 存储配置
+- **开发语言**：纯 JavaScript（Node.js 16.x）
+
+## ❓ 常见问题
+
+**Q: 为什么转换失败？**  
+A: 请检查：
+- 链接是否为微信公众号文章链接
+- OpenList 配置是否正确
+- 网络连接是否正常
+
+**Q: PDF 保存在哪里？**  
+A: PDF 会自动上传到你配置的 OpenList 云盘目录，本地不保留文件。
+
+**Q: 如何查看转换日志？**  
+A: 输入 `wx2pdf日志` 进入界面模式查看详细日志。
+
+## 📄 许可证
+
+MIT License

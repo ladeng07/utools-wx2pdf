@@ -87,7 +87,7 @@ window.wx2pdfApis = {
           base_url: (config.base_url || '').trim(),
           username: (config.username || '').trim(),
           password: config.password || '',
-          remote_dir: (config.remote_dir || '/wechat_articles').trim() || '/wechat_articles'
+          remote_dir: (config.remote_dir || '').trim()
         }
       }
     };
