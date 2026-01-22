@@ -20,6 +20,10 @@ function publishLog(text, level = 'info') {
   }
 }
 
+function providerLabel(provider) {
+  return provider === 'webdav' ? 'WebDAV' : 'OpenList';
+}
+
 function readConfig() {
   return getConfigFromDb();
 }
@@ -38,12 +42,13 @@ async function runTask(url) {
     throw new Error(err);
   }
 
-  const openlistCfg = cfg.providers.openlist;
+  const activeProvider = cfg.activeProvider || 'openlist';
+  const providerCfg = cfg.providers?.[activeProvider] || {};
 
   publishLog('='.repeat(60));
-  publishLog('开始处理：微信文章 -> PDF -> OpenList', 'info');
+  publishLog(`开始处理：微信文章 -> PDF -> ${providerLabel(activeProvider)}`, 'info');
   publishLog(`URL: ${url}`, 'info');
-  publishLog(`remoteDir: ${openlistCfg.remote_dir}`, 'info');
+  publishLog(`remoteDir: ${providerCfg.remote_dir}`, 'info');
   publishLog('='.repeat(60));
 
   // 注意：publishLog 内部已经会 console 输出；这里不要再重写 console.log -> publishLog，避免递归。
@@ -51,8 +56,9 @@ async function runTask(url) {
   try {
     const result = await wechatToCloud(
       url,
-      openlistCfg,
-      openlistCfg.remote_dir,
+      activeProvider,
+      providerCfg,
+      providerCfg.remote_dir,
       false,
       'pdfs',
       (line) => publishLog(String(line), 'info')
@@ -78,16 +84,27 @@ window.wx2pdfApis = {
   getConfig: async () => readConfig(),
   saveConfig: async (config) => {
     const current = readConfig();
+    const hasProviders = config && config.providers;
+    const activeProvider = (config && config.activeProvider) ? config.activeProvider : (current.activeProvider || 'openlist');
+    const openlistInput = hasProviders ? (config.providers.openlist || {}) : (config || {});
+    const webdavInput = hasProviders ? (config.providers.webdav || {}) : {};
+
     const next = {
       ...current,
-      activeProvider: 'openlist',
+      activeProvider: activeProvider,
       providers: {
         ...current.providers,
         openlist: {
-          base_url: (config.base_url || '').trim(),
-          username: (config.username || '').trim(),
-          password: config.password || '',
-          remote_dir: (config.remote_dir || '').trim()
+          base_url: (openlistInput.base_url || '').trim(),
+          username: (openlistInput.username || '').trim(),
+          password: openlistInput.password || '',
+          remote_dir: (openlistInput.remote_dir || '').trim()
+        },
+        webdav: {
+          base_url: (webdavInput.base_url || '').trim(),
+          username: (webdavInput.username || '').trim(),
+          password: webdavInput.password || '',
+          remote_dir: (webdavInput.remote_dir || '').trim()
         }
       }
     };
@@ -155,8 +172,6 @@ function createNoneModeHandler() {
           return;
         }
 
-        safeNotify('开始处理：微信文章 -> PDF -> OpenList');
-
         try {
           // 后台执行全流程
           const cfg = readConfig();
@@ -166,12 +181,16 @@ function createNoneModeHandler() {
             return;
           }
 
-          const openlistCfg = cfg.providers.openlist;
+          const activeProvider = cfg.activeProvider || 'openlist';
+          const providerCfg = cfg.providers?.[activeProvider] || {};
+
+          safeNotify(`开始处理：微信文章 -> PDF -> ${providerLabel(activeProvider)}`);
 
           const result = await wechatToCloud(
             url,
-            openlistCfg,
-            openlistCfg.remote_dir,
+            activeProvider,
+            providerCfg,
+            providerCfg.remote_dir,
             false,
             'pdfs',
             () => {}

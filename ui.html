@@ -14,8 +14,8 @@
     .hint { font-size: 12px; opacity: .75; margin: 0 0 12px; line-height: 1.6; }
     .row { margin: 10px 0; }
     label { display:block; font-size: 12px; opacity: .85; margin: 0 0 6px; }
-    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); outline: none; }
-    input:focus { border-color: rgba(0, 122, 204, .8); }
+    input, select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); outline: none; }
+    input:focus, select:focus { border-color: rgba(0, 122, 204, .8); }
     .btnRow { display:flex; gap: 8px; margin-top: 12px; }
     button { padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(127,127,127,.35); background: rgba(127,127,127,.10); cursor: pointer; }
     button.primary { background: rgba(0, 122, 204, .15); border-color: rgba(0, 122, 204, .45); }
@@ -33,23 +33,52 @@
   <div class="wrap">
     <div class="left">
       <div class="cardTitle">设置</div>
-  <div class="hint">左侧填写 OpenList 参数并保存；在上方输入框粘贴公众号链接后，点击"开始转换上传"。配置会存到 uTools 数据库（utools.db）。</div>
+      <div class="hint">选择上传方式并填写对应参数；在上方输入框粘贴公众号链接后，点击"开始转换上传"。配置会存到 uTools 数据库（utools.db）。</div>
 
       <div class="row">
-        <label>OpenList Base URL</label>
-        <input id="base_url" placeholder="例如：https://your-openlist.com" onfocus="this.select()" />
+        <label>上传方式</label>
+        <select id="provider">
+          <option value="openlist">OpenList (API)</option>
+          <option value="webdav">WebDAV</option>
+        </select>
       </div>
-      <div class="row">
-        <label>Username</label>
-        <input id="username" placeholder="用户名" onfocus="this.select()" />
+
+      <div id="openlistFields">
+        <div class="row">
+          <label>OpenList Base URL</label>
+          <input id="base_url" placeholder="例如：https://your-openlist.com" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>Username</label>
+          <input id="username" placeholder="用户名" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>Password</label>
+          <input id="password" placeholder="密码" type="password" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>远程目录 remoteDir</label>
+          <input id="remote_dir" placeholder="例如：/谷歌云盘/资料" onfocus="this.select()" />
+        </div>
       </div>
-      <div class="row">
-        <label>Password</label>
-        <input id="password" placeholder="密码" type="password" onfocus="this.select()" />
-      </div>
-      <div class="row">
-        <label>远程目录 remoteDir</label>
-        <input id="remote_dir" placeholder="例如：/谷歌云盘/资料" onfocus="this.select()" />
+
+      <div id="webdavFields" style="display: none;">
+        <div class="row">
+          <label>WebDAV Base URL</label>
+          <input id="webdav_base_url" placeholder="例如：https://your-webdav.com/dav" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>Username</label>
+          <input id="webdav_username" placeholder="用户名" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>Password</label>
+          <input id="webdav_password" placeholder="密码" type="password" onfocus="this.select()" />
+        </div>
+        <div class="row">
+          <label>远程目录 remoteDir</label>
+          <input id="webdav_remote_dir" placeholder="例如：/Documents/WeChat" onfocus="this.select()" />
+        </div>
       </div>
 
       <div class="btnRow">
@@ -99,25 +128,56 @@
       box.scrollTop = box.scrollHeight;
     }
 
+    function setProviderUI(provider) {
+      const openlistFields = document.getElementById('openlistFields');
+      const webdavFields = document.getElementById('webdavFields');
+      if (openlistFields) openlistFields.style.display = provider === 'openlist' ? 'block' : 'none';
+      if (webdavFields) webdavFields.style.display = provider === 'webdav' ? 'block' : 'none';
+    }
+
     function getConfigFromForm() {
+      const activeProvider = document.getElementById('provider')?.value || 'openlist';
       return {
-        base_url: document.getElementById('base_url')?.value?.trim(),
-        username: document.getElementById('username')?.value?.trim(),
-        password: document.getElementById('password')?.value ?? '',
-        remote_dir: document.getElementById('remote_dir')?.value?.trim()
+        activeProvider,
+        providers: {
+          openlist: {
+            base_url: document.getElementById('base_url')?.value?.trim(),
+            username: document.getElementById('username')?.value?.trim(),
+            password: document.getElementById('password')?.value ?? '',
+            remote_dir: document.getElementById('remote_dir')?.value?.trim()
+          },
+          webdav: {
+            base_url: document.getElementById('webdav_base_url')?.value?.trim(),
+            username: document.getElementById('webdav_username')?.value?.trim(),
+            password: document.getElementById('webdav_password')?.value ?? '',
+            remote_dir: document.getElementById('webdav_remote_dir')?.value?.trim()
+          }
+        }
       };
     }
 
     function fillForm(config = {}) {
-      const openlist = config?.providers?.openlist || config || {};
+      const openlist = config?.providers?.openlist || {};
+      const webdav = config?.providers?.webdav || {};
+      const activeProvider = config?.activeProvider || 'openlist';
       const set = (id, v) => {
         const el = document.getElementById(id);
         if (el) el.value = v ?? '';
       };
+      const providerSelect = document.getElementById('provider');
+      if (providerSelect) providerSelect.value = activeProvider;
+
       set('base_url', openlist.base_url);
       set('username', openlist.username);
       set('password', openlist.password ? openlist.password : '');
       set('remote_dir', openlist.remote_dir);
+
+      set('webdav_base_url', webdav.base_url);
+      set('webdav_username', webdav.username);
+      set('webdav_password', webdav.password ? webdav.password : '');
+      set('webdav_remote_dir', webdav.remote_dir);
+
+      setProviderUI(activeProvider);
     }
 
     function setRunning(isRunning) {
@@ -159,8 +219,8 @@
 
           // 右下角通知（不同版本兼容）
           try {
-            if (window.utools.showNotification) window.utools.showNotification('开始处理：微信文章 -> PDF -> OpenList');
-            else if (window.utools.showToast) window.utools.showToast('开始处理：微信文章 -> PDF -> OpenList');
+            if (window.utools.showNotification) window.utools.showNotification('开始处理：微信文章 -> PDF -> 云盘');
+            else if (window.utools.showToast) window.utools.showToast('开始处理：微信文章 -> PDF -> 云盘');
           } catch (e) { /* ignore */ }
 
           // 后台执行
@@ -201,6 +261,11 @@
       if (window.wx2pdfApis?.getConfig) {
         const cfg = await window.wx2pdfApis.getConfig();
         fillForm(cfg || {});
+      }
+
+      const providerSelect = document.getElementById('provider');
+      if (providerSelect) {
+        providerSelect.onchange = () => setProviderUI(providerSelect.value);
       }
 
       document.getElementById('btnClear').onclick = () => {
