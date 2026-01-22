@@ -32,6 +32,7 @@ Thumbs.db
 *.asar
 
 # 配置已存储在 utools.db，不再使用 config.yml 文件
+config.yml
 
 # macOS / Windows 资源文件
 Icon?
